@@ -146,31 +146,89 @@ const UI = (() => {
     photoViewerRoot().innerHTML = ''; // 同 openSheet：不等退场动画，避免两层叠着
     let idx = startIndex;
     const multi = urls.length > 1;
+    // 所有图排成一条横轨，靠位移切换——这样手指拖到哪就跟到哪，
+    // 比换 img.src 更像相册。箭头保留，只是改成驱动同一条轨道。
     const backdrop = el(`
       <div class="photo-viewer-backdrop">
         <button type="button" class="photo-viewer-close">✕</button>
         ${multi ? '<button type="button" class="photo-viewer-nav photo-viewer-prev">‹</button>' : ''}
         ${multi ? '<button type="button" class="photo-viewer-nav photo-viewer-next">›</button>' : ''}
-        <img>
+        <div class="photo-viewer-track">
+          ${urls.map((u) => `<div class="photo-viewer-slide"><img src="${u}"></div>`).join('')}
+        </div>
         ${multi ? '<p class="photo-viewer-counter"></p>' : ''}
       </div>
     `);
-    const imgEl = backdrop.querySelector('img');
+    const track = backdrop.querySelector('.photo-viewer-track');
     const counterEl = backdrop.querySelector('.photo-viewer-counter');
-    function render() {
-      imgEl.src = urls[idx];
+
+    function render(animate = true) {
+      track.style.transition = animate ? '' : 'none';
+      track.style.transform = `translateX(${-idx * 100}%)`;
       if (counterEl) counterEl.textContent = `${idx + 1} / ${urls.length}`;
+      // 到头就把箭头灰掉。轨道式切换不做循环——从最后一张绕回第一张
+      // 会把整条轨道倒着滑一遍，很难看
+      const prev = backdrop.querySelector('.photo-viewer-prev');
+      const next = backdrop.querySelector('.photo-viewer-next');
+      if (prev) prev.disabled = idx === 0;
+      if (next) next.disabled = idx === urls.length - 1;
     }
-    render();
+    render(false);
+
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) closePhotoViewer();
+      // 图片本身占满整格，点它左右的空白也算点背景
+      if (e.target === backdrop || e.target.classList.contains('photo-viewer-slide')) closePhotoViewer();
     });
     backdrop.querySelector('.photo-viewer-close').onclick = closePhotoViewer;
+    const go = (d) => { idx = Math.max(0, Math.min(urls.length - 1, idx + d)); render(); };
     const prevBtn = backdrop.querySelector('.photo-viewer-prev');
     const nextBtn = backdrop.querySelector('.photo-viewer-next');
-    if (prevBtn) prevBtn.onclick = () => { idx = (idx - 1 + urls.length) % urls.length; render(); };
-    if (nextBtn) nextBtn.onclick = () => { idx = (idx + 1) % urls.length; render(); };
+    if (prevBtn) prevBtn.onclick = () => go(-1);
+    if (nextBtn) nextBtn.onclick = () => go(1);
+
+    if (multi) attachViewerSwipe(backdrop, track, urls, () => idx, (v) => { idx = v; }, render);
     photoViewerRoot().appendChild(backdrop);
+  }
+
+  function attachViewerSwipe(backdrop, track, urls, getIdx, setIdx, render) {
+    let x0 = 0, y0 = 0, dx = 0, dragging = false, locked = false;
+    const width = () => backdrop.getBoundingClientRect().width || window.innerWidth;
+
+    track.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      dragging = true; locked = false; dx = 0;
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+      track.style.transition = 'none';
+    }, { passive: true });
+
+    track.addEventListener('touchmove', (e) => {
+      if (!dragging) return;
+      const ddx = e.touches[0].clientX - x0;
+      const ddy = e.touches[0].clientY - y0;
+      if (!locked) {
+        if (Math.abs(ddy) > Math.abs(ddx) && Math.abs(ddy) > 10) { dragging = false; return; }
+        if (Math.abs(ddx) > 10) locked = true; else return;
+      }
+      e.preventDefault();
+      dx = ddx;
+      // 首尾再往外拖give得少一点，暗示到头了
+      const i = getIdx();
+      if ((i === 0 && dx > 0) || (i === urls.length - 1 && dx < 0)) dx *= 0.35;
+      track.style.transform = `translateX(calc(${-i * 100}% + ${dx}px))`;
+    }, { passive: false });
+
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      track.style.transition = '';
+      const i = getIdx();
+      // 滑过四分之一屏就翻页，不然弹回原位
+      if (dx < -width() / 4 && i < urls.length - 1) setIdx(i + 1);
+      else if (dx > width() / 4 && i > 0) setIdx(i - 1);
+      render();
+    };
+    track.addEventListener('touchend', end);
+    track.addEventListener('touchcancel', end);
   }
   function closePhotoViewer() {
     dismiss(photoViewerRoot().firstElementChild, 220);
@@ -183,13 +241,29 @@ const UI = (() => {
 
     async function render() {
       container.innerHTML = '';
-      for (const id of ids) {
+      for (const [i, id] of ids.entries()) {
         const rec = await DB.Photos.get(id);
         if (!rec) continue;
         const url = URL.createObjectURL(rec.blob);
-        const wrap = el(`<div class="photo-thumb-wrap"><img class="photo-thumb" src="${url}"><button type="button" class="photo-remove">✕</button></div>`);
+        // 各处都拿 photos[0] 当封面，所以「设为封面」就是把它挪到第一个，
+        // 不用另存一个封面字段，也不会跟已有数据打架
+        const isCover = i === 0;
+        const wrap = el(`
+          <div class="photo-thumb-wrap ${isCover ? 'is-cover' : ''}">
+            <img class="photo-thumb" src="${url}">
+            <button type="button" class="photo-remove">✕</button>
+            ${isCover
+              ? '<span class="photo-cover-badge">封面</span>'
+              : '<button type="button" class="photo-set-cover">设为封面</button>'}
+          </div>
+        `);
         wrap.querySelector('.photo-remove').onclick = () => {
           ids = ids.filter((x) => x !== id);
+          render();
+        };
+        const setCover = wrap.querySelector('.photo-set-cover');
+        if (setCover) setCover.onclick = () => {
+          ids = [id, ...ids.filter((x) => x !== id)];
           render();
         };
         container.appendChild(wrap);
