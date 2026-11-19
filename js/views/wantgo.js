@@ -144,6 +144,20 @@ const WantGo = (() => {
     el.style.transform = '';
     el.classList.remove('swiped');
     if (openSwipe === el) openSwipe = null;
+    hideActionsWhenSettled(el);
+  }
+
+  // 卡片弹回原位之后再藏按钮层，不然收回动画途中按钮会突然消失
+  function hideActionsWhenSettled(el) {
+    const wrap = el.parentElement;
+    if (!wrap) return;
+    const hide = () => { if (!el.classList.contains('swiped')) wrap.classList.remove('swiping'); };
+    if (parseFloat(getComputedStyle(el).transitionDuration) > 0 && el.style.transition !== 'none') {
+      el.addEventListener('transitionend', hide, { once: true });
+      setTimeout(hide, 400); // transitionend 偶尔不触发（比如位移本来就是 0），兜底
+    } else {
+      hide();
+    }
   }
 
   function attachSwipeActions(wrap, card, onTap) {
@@ -168,7 +182,7 @@ const WantGo = (() => {
       if (!locked) {
         // 竖着划是要滚列表，别抢
         if (Math.abs(ddy) > Math.abs(ddx) && Math.abs(ddy) > 8) { dragging = false; return; }
-        if (Math.abs(ddx) > 8) locked = true; else return;
+        if (Math.abs(ddx) > 8) { locked = true; wrap.classList.add('swiping'); } else return;
       }
       e.preventDefault();
       moved = true;

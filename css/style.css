@@ -637,6 +637,11 @@ input, select { font-family: inherit; }
   touch-action: pan-y; /* 横向留给划动，纵向照常滚列表 */
 }
 .swipe-card .btn-edit { flex-shrink: 0; }
+/* 卡片本身必须不透明，否则底下的按钮会透出来。过期的卡片只淡化内容，背景保持实色 */
+.swipe-card.decayed { opacity: 1; }
+.swipe-card.decayed > * { opacity: 0.5; }
+/* 不在划动时把按钮层整个藏起来，免得圆角边缘漏出一圈底色 */
+.swipe-wrap:not(.swiping) > .swipe-actions { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .swipe-card { transition: none; } }
 
 /* ============ 照片选择器：封面 ============ */
