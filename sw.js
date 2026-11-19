@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aftertaste-v42';
+const CACHE_NAME = 'aftertaste-v43';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -24,7 +24,10 @@ const CORE_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)).catch(() => {})
+    // cache: 'reload' 绕过浏览器 HTTP 缓存，否则新版本的缓存里可能装进旧文件
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(CORE_ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
+      .catch(() => {})
   );
   self.skipWaiting();
 });

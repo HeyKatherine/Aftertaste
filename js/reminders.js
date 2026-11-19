@@ -16,6 +16,56 @@ const Reminders = (() => {
     await DB.Meta.setValue(MUTED_KEY, muted.filter((k) => k !== key));
   }
 
+  // 回味提醒一次最多单独列这么多条，剩下的折成一张汇总卡，免得提醒栏被刷屏
+  const MAX_REVISIT_SHOWN = 2;
+
+  // 回味提醒按品牌合并：连锁店去过任意一家分店就算回味过了，
+  // 一个牌子只提醒一次，不再把每家分店都列一遍。
+  function computeRevisit(approved, muted) {
+    const units = new Map(); // brand 或单店 id → 分店列表
+    for (const r of approved) {
+      const k = r.brand ? `brand:${r.brand}` : r.id;
+      if (!units.has(k)) units.set(k, []);
+      units.get(k).push(r);
+    }
+
+    const due = [];
+    for (const [unitKey, branches] of units) {
+      const key = `revisit:${unitKey}`;
+      if (muted.includes(key)) continue;
+      // 以前是按分店静音的（revisit:<id>），全部分店都静音过的牌子就别再冒出来了
+      if (branches.every((b) => muted.includes(`revisit:${b.id}`))) continue;
+      // 整个牌子里最近一次去（没去过就用加入日期）
+      const refDate = branches.map((b) => b.lastVisitAt || b.addedAt).filter(Boolean).sort().pop();
+      if (!refDate || Utils.daysSince(refDate) <= Settings.current.revisitDays) continue;
+      const isBrand = unitKey.startsWith('brand:') && branches.length > 1;
+      const r = branches[0];
+      due.push({
+        key, type: 'revisit', refDate,
+        mustGo: branches.some((b) => b.myRating === '必回访'),
+        text: `${isBrand ? r.brand : r.name} ${Utils.formatMonthsAgo(refDate)}没去了，回味一下？`,
+        action: isBrand ? () => Archive.openBrandDetail(r.brand, branches) : () => Archive.openDetail(r.id),
+      });
+    }
+
+    // 必回访优先，其次是最久没去的
+    due.sort((a, b) => (b.mustGo - a.mustGo) || a.refDate.localeCompare(b.refDate));
+    // 先排名再去掉本次忽略的：忽略一条不会把下一条顶上来，否则会越点越多
+    const shown = due.slice(0, MAX_REVISIT_SHOWN).filter((it) => !sessionIgnored.has(it.key));
+    const rest = due.length - MAX_REVISIT_SHOWN;
+    if (rest > 0) {
+      const key = 'revisitMore:agg';
+      if (!muted.includes(key) && !sessionIgnored.has(key)) {
+        shown.push({
+          key, type: 'revisitMore',
+          text: `还有 ${rest} 家也很久没去了，去档案里翻翻？`,
+          action: () => App.switchView('archive'),
+        });
+      }
+    }
+    return shown;
+  }
+
   async function computeAll() {
     const [restaurants, wishes, muted, lastBackupAt] = await Promise.all([
       DB.Restaurants.all(), DB.Wishes.all(), getMuted(), DB.Meta.getValue('lastBackupAt', null),
@@ -44,19 +94,7 @@ const Reminders = (() => {
     }
 
     const approved = restaurants.filter((r) => r.status === 'approved');
-    for (const r of approved) {
-      const key = `revisit:${r.id}`;
-      if (muted.includes(key) || sessionIgnored.has(key)) continue;
-      const refDate = r.lastVisitAt || r.addedAt;
-      const days = Utils.daysSince(refDate);
-      if (days > Settings.current.revisitDays) {
-        items.push({
-          key, type: 'revisit', restaurantId: r.id,
-          text: `${r.name} ${Utils.formatMonthsAgo(refDate)}没去了，回味一下？`,
-          action: () => Archive.openDetail(r.id),
-        });
-      }
-    }
+    items.push(...computeRevisit(approved, muted));
 
     const shops = restaurants.filter((r) => r.status === 'wishlist');
     const decayedShops = shops.filter((s) => Utils.daysSince(s.addedAt) > Settings.current.shopDecayDays);
@@ -129,6 +167,8 @@ const Reminders = (() => {
 
   async function describeKey(key) {
     const [type, id] = key.split(':');
+    if (type === 'revisit' && id === 'brand') return `回味提醒 · ${key.slice('revisit:brand:'.length)}`;
+    if (type === 'revisitMore') return '回味提醒 · 其余汇总';
     if (type === 'revisit') {
       const r = await DB.Restaurants.get(id);
       return r ? `回味提醒 · ${r.name}` : '回味提醒 · 已删除的餐厅';
