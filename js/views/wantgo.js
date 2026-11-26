@@ -271,15 +271,22 @@ const WantGo = (() => {
   }
 
   async function dropShop(shop) {
-    const ok = await UI.confirmDialog({
-      title: '拔草',
-      message: `确定不再考虑「${shop.name}」了吗？此操作会删除该记录。`,
-      confirmText: '拔草',
-      danger: true,
+    // 「没去就不想去了」和「去过了不好吃」是两回事：后者删掉的话，下次刷到同一家就不记得踩过雷了
+    const choice = await UI.choiceDialog({
+      title: `拔草「${shop.name}」`,
+      choices: [
+        { label: '去过了，踩雷（留在档案里）', value: 'bad', style: 'secondary' },
+        { label: '还没去，不想去了（删除）', value: 'delete', style: 'danger' },
+      ],
     });
-    if (!ok) return;
-    await DB.Restaurants.remove(shop.id);
-    UI.toast('已拔草');
+    if (!choice) return;
+    if (choice === 'bad') {
+      await DB.Restaurants.approve(shop.id, { myRating: '踩雷' });
+      UI.toast('已记为踩雷，档案里能查到');
+    } else {
+      await DB.Restaurants.remove(shop.id);
+      UI.toast('已拔草');
+    }
     App.notifyDataChanged();
   }
 
@@ -403,8 +410,9 @@ const WantGo = (() => {
         tags,
         notes: sheet.querySelector('#ab-notes').value.trim(),
       };
-      for (const shop of branchShops) {
-        await DB.Restaurants.approve(shop.id, patch);
+      // 一起认可的分店里只给第一家记到访：实际只去过其中一家
+      for (const [i, shop] of branchShops.entries()) {
+        await DB.Restaurants.approve(shop.id, patch, { visit: i === 0 });
       }
       UI.closeSheet();
       UI.toast(`已认可 ${branchShops.length} 家 ✅`);
@@ -565,23 +573,32 @@ const WantGo = (() => {
   }
 
   async function markWishDone(wish) {
+    // 已经吃到了，带链接的那家店应该记进档案（去过），而不是再放回「想去」
     if (wish.externalLink && !wish.linkedRestaurantId) {
-      const ok = await UI.confirmDialog({
+      const choice = await UI.choiceDialog({
         title: '吃到了 🎉',
-        message: '这个心愿附带了新店链接，要不要把它转入「想去」清单？',
-        confirmText: '转入想去',
-        cancelText: '仅标记完成',
+        message: '这个心愿附带了店铺链接，要把这家店记进档案吗？',
+        choices: [
+          { label: '记进档案', value: 'archive', style: 'primary' },
+          { label: '只标记吃到了', value: 'done' },
+        ],
       });
-      if (ok) {
+      if (!choice) return;
+      if (choice === 'archive') {
         const src = Utils.detectLinkSource(wish.externalLink);
-        const newShop = await DB.Restaurants.create({
-          name: wish.content,
-          status: 'wishlist',
-          links: [{ url: wish.externalLink, source: src.key }],
+        RestaurantForm.open({
+          initial: { name: wish.content, links: [{ url: wish.externalLink, source: src.key }] },
+          title: '记一家吃到的店',
+          submitLabel: '存入档案',
+          onSubmit: async (patch) => {
+            const shop = await DB.Restaurants.create({
+              ...patch, status: 'approved', lastVisitAt: Utils.todayISO(), visitCount: 1,
+            });
+            await DB.Wishes.update(wish.id, { status: 'done', linkedRestaurantId: shop.id });
+            UI.toast('已存入档案，心愿完成 🎉');
+            App.notifyDataChanged();
+          },
         });
-        await DB.Wishes.update(wish.id, { status: 'done', linkedRestaurantId: newShop.id });
-        UI.toast('已转入想去 🔖');
-        App.notifyDataChanged();
         return;
       }
     }

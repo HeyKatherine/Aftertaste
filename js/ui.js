@@ -139,6 +139,27 @@ const UI = (() => {
     });
   }
 
+  // 不止两个出口的时候用：按钮竖着排，点哪个就 resolve 它的 value，取消 resolve null
+  function choiceDialog({ title = '', message = '', choices = [], cancelText = '取消' }) {
+    return new Promise((resolve) => {
+      const box = openModal(`
+        <h2 style="font-size:18px;font-weight:800;margin-bottom:10px;">${Utils.escapeHTML(title)}</h2>
+        ${message ? `<p class="modal-msg">${Utils.escapeHTML(message)}</p>` : ''}
+        <div class="choice-list">
+          ${choices.map((c, i) => `
+            <button class="btn btn-full ${c.style === 'danger' ? 'btn-danger' : c.style === 'primary' ? 'btn-primary' : 'btn-secondary'}" data-idx="${i}">
+              ${Utils.escapeHTML(c.label)}
+            </button>`).join('')}
+          <button class="btn btn-ghost btn-full" data-act="cancel">${Utils.escapeHTML(cancelText)}</button>
+        </div>
+      `);
+      box.querySelectorAll('[data-idx]').forEach((b) => {
+        b.onclick = () => { closeModal(); resolve(choices[Number(b.dataset.idx)].value); };
+      });
+      box.querySelector('[data-act="cancel"]').onclick = () => { closeModal(); resolve(null); };
+    });
+  }
+
   // ---------- Photo Viewer ----------
   const photoViewerRoot = () => document.getElementById('photo-viewer-root');
 
@@ -339,7 +360,7 @@ const UI = (() => {
   }
 
   return {
-    toast, el, icon, openSheet, closeSheet, openModal, closeModal, confirmDialog,
+    toast, el, icon, openSheet, closeSheet, openModal, closeModal, confirmDialog, choiceDialog,
     openPhotoViewer, closePhotoViewer,
     createPhotoPicker, createLinkList, renderLinkIcon,
   };

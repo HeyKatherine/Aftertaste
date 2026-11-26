@@ -246,6 +246,8 @@ const Find = (() => {
     }
 
     let pool = Filters.apply(relevant, filterState);
+    // 踩雷的店默认不进地图、列表和帮我选；只有特意筛「踩雷」时才看得到（想避开附近哪家时有用）
+    if (filterState.rating !== '踩雷') pool = pool.filter((r) => r.myRating !== '踩雷');
     pool = pool.map((r) => ({
       ...r,
       _distance: currentLocation && r.location
@@ -308,7 +310,7 @@ const Find = (() => {
     else Archive.openDetail(entry.id);
   }
 
-  const RATING_COLOR = { '必回访': '#F26B57', '不错': '#E0B96B', '一般': '#9FDCC0' };
+  const RATING_COLOR = { '必回访': '#F26B57', '不错': '#E0B96B', '一般': '#9FDCC0', '踩雷': '#B8AFA9' };
 
   function clearPins() {
     markers.forEach((m) => map.removeLayer(m));
@@ -369,11 +371,26 @@ const Find = (() => {
               <p class="card-title">${r.isBrand ? UI.icon('tag') : ''}${Utils.escapeHTML(r.name)}</p>
               <p class="card-subtitle">${subtitle}</p>
             </div>
-            ${isWishlist ? `<span class="tag">${UI.icon('bookmark')}想去</span>` : (r.myRating === '必回访' ? '<span class="tag tag-must">必回访</span>' : (r.myRating ? `<span class="tag tag-rating">${Utils.escapeHTML(r.myRating)}</span>` : ''))}
+            <div class="card-side">
+              ${isWishlist ? `<span class="tag">${UI.icon('bookmark')}想去</span>` : (r.myRating === '必回访' ? '<span class="tag tag-must">必回访</span>' : (r.myRating ? `<span class="tag tag-rating">${Utils.escapeHTML(r.myRating)}</span>` : ''))}
+              ${isWishlist ? '' : `<button type="button" class="btn-checkin">${UI.icon('check')}打卡</button>`}
+            </div>
           </div>
           ${r.notes ? `<p class="card-note">${Utils.escapeHTML(r.notes)}</p>` : ''}
         </div>
       `);
+      // 吃完在找店页就能直接记一笔，不用再跑去档案找这家
+      const checkin = card.querySelector('.btn-checkin');
+      if (checkin) {
+        checkin.onclick = async (e) => {
+          e.stopPropagation();
+          if (r.isBrand) { openEntry(r); UI.toast('选一下去的是哪家分店'); return; }
+          if (r.lastVisitAt === Utils.todayISO()) { UI.toast('今天已经记过一次了'); return; }
+          await DB.Restaurants.markVisited(r.id);
+          UI.toast(`已记下今天去了${r.name} 🎉`);
+          App.notifyDataChanged();
+        };
+      }
       card.addEventListener('click', () => openEntry(r));
       listEl.appendChild(card);
     }

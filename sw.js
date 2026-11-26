@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aftertaste-v43';
+const CACHE_NAME = 'aftertaste-v44';
 const CORE_ASSETS = [
   './',
   './index.html',

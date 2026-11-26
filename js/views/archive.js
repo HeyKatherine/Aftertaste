@@ -24,7 +24,9 @@ const Archive = (() => {
       title: '记一家去过的店',
       submitLabel: '存入档案',
       onSubmit: async (patch) => {
-        await DB.Restaurants.create({ ...patch, status: 'approved' });
+        await DB.Restaurants.create({
+          ...patch, status: 'approved', lastVisitAt: Utils.todayISO(), visitCount: 1,
+        });
         UI.toast('已存入档案');
         App.notifyDataChanged();
       },
@@ -405,8 +407,9 @@ const Archive = (() => {
         <span style="flex:1;">
           <b>${Utils.escapeHTML(r.name)}</b>${!r.location ? ` <span class="form-hint">${UI.icon('warn')}没坐标</span>` : ''}<br>
           <span class="form-hint">${[r.region, r.visitCount ? `去过 ${r.visitCount} 次` : null]
-            .filter(Boolean).map(Utils.escapeHTML).join(' · ') || '点开可以补地址、导航、打卡'}</span>
+            .filter(Boolean).map(Utils.escapeHTML).join(' · ') || '点开可以补地址、导航'}</span>
         </span>
+        ${r.status === 'approved' ? `<button type="button" class="btn-checkin" data-checkin="${r.id}">${UI.icon('check')}打卡</button>` : ''}
       </div>
     `).join('');
 
@@ -439,6 +442,18 @@ const Archive = (() => {
     });
     sheet.querySelectorAll('#brand-branches [data-branch-id]').forEach((row) => {
       row.onclick = () => openDetail(row.dataset.branchId);
+    });
+    // 连锁店直接在分店那一行打卡，不用先点进分店详情
+    sheet.querySelectorAll('#brand-branches [data-checkin]').forEach((btn) => {
+      btn.onclick = async (e) => {
+        e.stopPropagation();
+        const r = branchList.find((b) => b.id === btn.dataset.checkin);
+        if (r.lastVisitAt === Utils.todayISO()) { UI.toast('今天已经记过一次了'); return; }
+        await DB.Restaurants.markVisited(r.id);
+        UI.closeSheet();
+        UI.toast(`已记下今天去了${r.name} 🎉`);
+        App.notifyDataChanged();
+      };
     });
     sheet.querySelector('#brand-edit').onclick = () => openEditBrandSheet(brand, branchList);
     sheet.querySelector('#brand-delete').onclick = async () => {

@@ -328,6 +328,11 @@ input, select { font-family: inherit; }
 .reminder-text { font-size: 14px; font-weight: 600; color: var(--text); flex: 1; }
 .reminder-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .reminder-actions button { background: none; border: none; font-size: 12px; color: var(--coral-dark); font-weight: 700; cursor: pointer; padding: 4px 6px; }
+.reminder-more {
+  align-self: center; background: none; border: none; cursor: pointer;
+  font-family: inherit; font-size: 12px; font-weight: 700; color: var(--text-secondary);
+  padding: 2px 10px;
+}
 
 /* ============ 筛选面板 ============ */
 .filter-panel {
@@ -549,6 +554,7 @@ input, select { font-family: inherit; }
 .modal-box p.modal-msg { font-size: 15px; color: var(--text); margin-bottom: 20px; line-height: 1.5; }
 .modal-actions { display: flex; gap: 10px; }
 .modal-actions .btn { flex: 1; }
+.choice-list { display: flex; flex-direction: column; gap: 10px; }
 
 /* ============ 详情页 ============ */
 .detail-photos { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 14px; }

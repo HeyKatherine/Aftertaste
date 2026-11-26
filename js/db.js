@@ -120,18 +120,43 @@ const DB = (() => {
       }
       await del('restaurants', id);
     },
-    async approve(id, extra) {
-      return this.update(id, { status: 'approved', ...extra });
+    // 认可 = 去过而且觉得值得记一笔，所以同时记一次到访。
+    // 以前只改状态，回味提醒就拿「存进想去那天」当最后一次去的日子，刚认可就被催回访。
+    // 品牌一次认可多家分店时只给其中一家记到访（visit: false 跳过），否则次数会按分店数翻倍。
+    async approve(id, extra, { visit = true } = {}) {
+      const r = await get('restaurants', id);
+      if (!r) throw new Error('餐厅不存在');
+      const updated = await this.update(id, {
+        status: 'approved', ...extra, ...(visit ? visitPatch(r) : {}),
+      });
+      if (visit) await closeLinkedWishes(id);
+      return updated;
     },
     async markVisited(id) {
       const r = await get('restaurants', id);
       if (!r) return;
-      return this.update(id, {
-        lastVisitAt: Utils.todayISO(),
-        visitCount: (r.visitCount || 0) + 1,
-      });
+      const updated = await this.update(id, visitPatch(r));
+      await closeLinkedWishes(id);
+      return updated;
     },
   };
+
+  // 同一天重复记不加次数
+  function visitPatch(r) {
+    const today = Utils.todayISO();
+    if (r.lastVisitAt === today) return {};
+    return { lastVisitAt: today, visitCount: (r.visitCount || 0) + 1 };
+  }
+
+  // 去了关联的店，挂在它上面的心愿也就算吃到了
+  async function closeLinkedWishes(restaurantId) {
+    const wishes = await getAll('wishes');
+    for (const w of wishes) {
+      if (w.linkedRestaurantId === restaurantId && w.status === 'open') {
+        await put('wishes', { ...w, status: 'done' });
+      }
+    }
+  }
 
   // ---------- Wishes ----------
   const Wishes = {

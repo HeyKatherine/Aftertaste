@@ -12,8 +12,11 @@ const Utils = (() => {
   }
 
   // ---------- 日期 ----------
+  // 用本地日期：toISOString 是 UTC，在东八区凌晨 0–8 点会算成前一天（宵夜打卡就记错日子）
   function todayISO() {
-    return new Date().toISOString().slice(0, 10);
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   }
   function daysSince(dateStr) {
     if (!dateStr) return Infinity;

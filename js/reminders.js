@@ -94,35 +94,14 @@ const Reminders = (() => {
     }
 
     const approved = restaurants.filter((r) => r.status === 'approved');
-    items.push(...computeRevisit(approved, muted));
+    // 评了一般/踩雷的店不催回访
+    const worthRevisit = approved.filter((r) => !Constants.NO_REVISIT_RATINGS.includes(r.myRating));
+    items.push(...computeRevisit(worthRevisit, muted));
 
-    const shops = restaurants.filter((r) => r.status === 'wishlist');
-    const decayedShops = shops.filter((s) => Utils.daysSince(s.addedAt) > Settings.current.shopDecayDays);
-    if (decayedShops.length) {
-      const key = 'shopDecay:agg';
-      if (!muted.includes(key) && !sessionIgnored.has(key)) {
-        items.push({
-          key, type: 'shopDecay',
-          text: `${decayedShops.length} 家想去超过 ${Settings.current.shopDecayDays} 天了，还想去吗？`,
-          action: () => App.switchView('wantgo', 'shops'),
-        });
-      }
-    }
+    // 想去/心愿放太久的提醒不放在这里：想去页里已经有带「批量清理」的横幅，两处说同一件事是重复
 
-    const openWishes = wishes.filter((w) => w.status === 'open');
-    const decayedWishes = openWishes.filter((w) => Utils.daysSince(w.createdAt) > Settings.current.wishDecayDays);
-    if (decayedWishes.length) {
-      const key = 'wishDecay:agg';
-      if (!muted.includes(key) && !sessionIgnored.has(key)) {
-        items.push({
-          key, type: 'wishDecay',
-          text: `${decayedWishes.length} 个心愿超过 ${Settings.current.wishDecayDays} 天没动静了`,
-          action: () => App.switchView('wantgo', 'wishes'),
-        });
-      }
-    }
-
-    const missingLocation = approved.filter((r) => !r.location);
+    // 踩雷的店不需要上地图，缺坐标也无所谓
+    const missingLocation = approved.filter((r) => !r.location && r.myRating !== '踩雷');
     if (missingLocation.length) {
       const key = 'missingLocation:agg';
       if (!muted.includes(key) && !sessionIgnored.has(key)) {
@@ -137,10 +116,14 @@ const Reminders = (() => {
     return items;
   }
 
+  // 提醒栏默认只露第一条，其余折成一行，免得每次打开都要先划过一堆提醒
+  let expanded = false;
+
   async function render(container) {
     const items = await computeAll();
     container.innerHTML = '';
-    for (const item of items) {
+    const visible = expanded ? items : items.slice(0, 1);
+    for (const item of visible) {
       const card = UI.el(`
         <div class="reminder-card">
           <span class="reminder-text">${Utils.escapeHTML(item.text)}</span>
@@ -154,14 +137,23 @@ const Reminders = (() => {
       card.querySelector('[data-act="ignore"]').onclick = (e) => {
         e.stopPropagation();
         sessionIgnored.add(item.key);
-        card.remove();
+        render(container); // 重画一遍，下一条补上来，折叠行的数字也跟着变
       };
       card.querySelector('[data-act="mute"]').onclick = async (e) => {
         e.stopPropagation();
         await mute(item.key);
-        card.remove();
+        render(container);
       };
       container.appendChild(card);
+    }
+    if (items.length > 1) {
+      const toggle = UI.el(`
+        <button type="button" class="reminder-more">
+          ${expanded ? '收起提醒 ▴' : `还有 ${items.length - 1} 条提醒 ▾`}
+        </button>
+      `);
+      toggle.onclick = () => { expanded = !expanded; render(container); };
+      container.appendChild(toggle);
     }
   }
 
